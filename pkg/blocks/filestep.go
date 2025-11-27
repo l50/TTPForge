@@ -135,7 +135,7 @@ func (f *FileStep) Execute(execCtx TTPExecutionContext) (*ActResult, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), DefaultExecutionTimeout)
 	defer cancel()
 
-	executor := NewExecutor(f.Executor, "", f.FilePath, f.Args, f.Environment)
+	executor := NewExecutor(f.Executor, "", f.FilePath, f.Args, f.Environment, execCtx)
 	result, err := executor.Execute(ctx, execCtx)
 	if err != nil {
 		return nil, err

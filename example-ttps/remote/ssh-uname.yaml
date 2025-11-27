@@ -1,0 +1,42 @@
+---
+api_version: 2.0
+uuid: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+name: remote_ssh_uname
+description: |
+  Demonstrates SSH remote execution by running 'uname -a' on a remote host.
+
+  This TTP will execute on the remote host specified via --remote-profile flag.
+
+  Example usage:
+    ttpforge run remote/ssh-uname.yaml --remote-profile k8s7
+
+  Or with direct SSH parameters:
+    ttpforge run remote/ssh-uname.yaml \
+      --remote-type ssh \
+      --remote-host 192.168.1.100 \
+      --remote-user ubuntu \
+      --remote-key ~/.ssh/id_rsa
+
+requirements:
+  platforms:
+    - os: linux
+    - os: darwin
+
+steps:
+  - name: get_remote_system_info
+    description: Execute uname -a on the remote host
+    inline: uname -a
+    executor: bash
+    outputs:
+      - name: kernel_info
+        regex: "^(.*?)$"
+    output_var: system_info
+
+  - name: display_results
+    description: Display the remote system information
+    print_str: |
+      Remote System Information:
+      ========================
+      {[{ .StepVars.system_info }]}
+
+      Kernel: {[{ index .forge.steps.get_remote_system_info.outputs "kernel_info" }]}

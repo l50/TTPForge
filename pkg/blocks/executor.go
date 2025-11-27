@@ -64,8 +64,42 @@ type FileExecutor struct {
 	Environment map[string]string
 }
 
-// NewExecutor creates a new ScriptExecutor or FileExecutor based on the executorName
-func NewExecutor(executorName string, inline string, filePath string, args []string, environment map[string]string) Executor {
+// RemoteScriptExecutor executes TTP steps on remote systems via Transport
+type RemoteScriptExecutor struct {
+	Name        string
+	Inline      string
+	Environment map[string]string
+}
+
+// RemoteFileExecutor executes script files on remote systems via Transport
+type RemoteFileExecutor struct {
+	Name        string
+	FilePath    string
+	Args        []string
+	Environment map[string]string
+}
+
+// NewExecutor creates appropriate executor based on transport availability
+// If execCtx.Transport is set, returns remote executors; otherwise returns local executors
+func NewExecutor(executorName string, inline string, filePath string, args []string, environment map[string]string, execCtx TTPExecutionContext) Executor {
+	// Use remote executors if transport is configured
+	if execCtx.Transport != nil {
+		if filePath != "" {
+			return &RemoteFileExecutor{
+				Name:        executorName,
+				FilePath:    filePath,
+				Args:        args,
+				Environment: environment,
+			}
+		}
+		return &RemoteScriptExecutor{
+			Name:        executorName,
+			Inline:      inline,
+			Environment: environment,
+		}
+	}
+
+	// Use local executors (original behavior)
 	if filePath != "" {
 		return &FileExecutor{Name: executorName, FilePath: filePath, Args: args, Environment: environment}
 	}
@@ -140,6 +174,105 @@ func (e *FileExecutor) Execute(ctx context.Context, execCtx TTPExecutionContext)
 	cmd.Env = expandedEnvAsList
 	cmd.Dir = execCtx.Vars.WorkDir
 	return streamAndCapture(*cmd, execCtx.Cfg.Stdout, execCtx.Cfg.Stderr)
+}
+
+// Execute runs an inline script on the remote system
+func (e *RemoteScriptExecutor) Execute(ctx context.Context, execCtx TTPExecutionContext) (*ActResult, error) {
+	if execCtx.Transport == nil {
+		return nil, fmt.Errorf("remote executor requires transport")
+	}
+
+	// Expand variables in command
+	expandedInlines, err := execCtx.ExpandVariables([]string{e.Inline})
+	if err != nil {
+		return nil, err
+	}
+	body := expandedInlines[0]
+
+	// Build command string based on executor type and remote OS
+	var cmd string
+	remoteOS := execCtx.Transport.GetOS()
+
+	switch e.Name {
+	case ExecutorBash:
+		cmd = fmt.Sprintf("bash -o errexit -c %s", shellQuote(body))
+	case ExecutorSh:
+		cmd = fmt.Sprintf("sh -c %s", shellQuote(body))
+	case ExecutorPython:
+		cmd = fmt.Sprintf("python3 -c %s", shellQuote(body))
+	case ExecutorRuby:
+		cmd = fmt.Sprintf("ruby -e %s", shellQuote(body))
+	case ExecutorPowershell, ExecutorPowershellOnLinux:
+		// Wrap PowerShell command in error handling
+		wrappedBody := fmt.Sprintf("$ErrorActionPreference = 'Stop' ; &{%s}", body)
+		if remoteOS == "windows" {
+			cmd = fmt.Sprintf("powershell -NoLogo -NoProfile -NonInteractive -Command %s", shellQuote(wrappedBody))
+		} else {
+			cmd = fmt.Sprintf("pwsh -NoLogo -NoProfile -NonInteractive -Command %s", shellQuote(wrappedBody))
+		}
+	case ExecutorCmd:
+		cmd = fmt.Sprintf("cmd.exe /c %s", shellQuote(body))
+	default:
+		// For unknown executors, try to execute directly
+		cmd = body
+	}
+
+	// Execute on remote system
+	stdout, stderr, exitCode, err := execCtx.Transport.ExecuteCommand(ctx, cmd, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	result := &ActResult{
+		Stdout: stdout,
+		Stderr: stderr,
+	}
+
+	// Return error if exit code is non-zero
+	if exitCode != 0 {
+		return result, fmt.Errorf("command failed with exit code %d", exitCode)
+	}
+
+	return result, nil
+}
+
+// Execute runs a script file on the remote system
+func (e *RemoteFileExecutor) Execute(ctx context.Context, execCtx TTPExecutionContext) (*ActResult, error) {
+	if execCtx.Transport == nil {
+		return nil, fmt.Errorf("remote executor requires transport")
+	}
+
+	// Expand variables in arguments
+	expandedArgs, err := execCtx.ExpandVariables(e.Args)
+	if err != nil {
+		return nil, err
+	}
+
+	// Use transport's ExecuteScript which handles upload, execute, and cleanup
+	stdout, stderr, exitCode, err := execCtx.Transport.ExecuteScript(ctx, e.FilePath, expandedArgs, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	result := &ActResult{
+		Stdout: stdout,
+		Stderr: stderr,
+	}
+
+	// Return error if exit code is non-zero
+	if exitCode != 0 {
+		return result, fmt.Errorf("script failed with exit code %d", exitCode)
+	}
+
+	return result, nil
+}
+
+// shellQuote wraps a string in single quotes for safe shell execution
+// Escapes any single quotes within the string
+func shellQuote(s string) string {
+	// Replace ' with '\'' (end quote, escaped quote, start quote)
+	escaped := strings.ReplaceAll(s, "'", "'\\''")
+	return fmt.Sprintf("'%s'", escaped)
 }
 
 // InferExecutor infers the executor based on the file extension and

@@ -1,0 +1,79 @@
+---
+# Example TTPForge Configuration with Remote Host Profiles
+# Location: ~/.ttpforge/config.yaml
+
+# TTP Repositories
+repos:
+  - name: examples
+    path: ~/.ttpforge/repos/examples
+
+# Remote Host Profiles for SSH Execution
+hosts:
+  # Example: Kubernetes node
+  - name: k8s7
+    type: ssh
+    os: linux
+    ssh:
+      host: 192.168.1.107      # Replace with your k8s7 IP/hostname
+      port: 22
+      user: ubuntu              # Replace with your SSH user
+      key_file: ~/.ssh/id_rsa   # Path to your SSH private key
+      strict_hostkey: true
+      known_hosts: ~/.ssh/known_hosts
+      timeout: 30               # Connection timeout in seconds
+
+  # Example: Development server
+  - name: dev-server
+    type: ssh
+    os: linux
+    ssh:
+      host: dev.example.com
+      port: 22
+      user: developer
+      key_file: ~/.ssh/dev_key
+      strict_hostkey: true
+      known_hosts: ~/.ssh/known_hosts
+
+  # Example: Production server with password auth (less secure)
+  - name: prod-server
+    type: ssh
+    os: linux
+    ssh:
+      host: 10.0.1.50
+      port: 22
+      user: admin
+      password: ${SSH_PASSWORD}  # Read from environment variable
+      strict_hostkey: true
+      known_hosts: ~/.ssh/known_hosts
+
+  # Example: Windows server (when WinRM transport is implemented)
+  - name: windows-server
+    type: winrm
+    os: windows
+    winrm:
+      host: 192.168.1.200
+      port: 5985
+      user: Administrator
+      password: ${WINRM_PASSWORD}
+      https: false
+      insecure: false
+
+  # Example: Kubernetes pod (when K8s transport is implemented)
+  - name: app-pod
+    type: k8s
+    os: linux
+    k8s:
+      namespace: production
+      pod: app-deployment-abc123
+      container: main
+      kubeconfig: ~/.kube/config
+      context: prod-cluster
+
+  # Example: AWS EC2 via SSM (when SSM transport is implemented)
+  - name: aws-instance
+    type: ssm
+    os: linux
+    ssm:
+      instance_id: i-1234567890abcdef0
+      region: us-west-2
+      profile: production

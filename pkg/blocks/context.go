@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/Masterminds/sprig/v3"
+	"github.com/facebookincubator/ttpforge/pkg/remote"
 	"github.com/facebookincubator/ttpforge/pkg/repos"
 	"io"
 	"regexp"
@@ -44,6 +45,10 @@ type TTPExecutionConfig struct {
 	Repo                repos.Repo
 	Stdout              io.Writer
 	Stderr              io.Writer
+
+	// Remote execution configuration
+	// If nil, execution is local-only (default behavior)
+	RemoteConfig *remote.Config
 }
 
 // TTPExecutionVars - mutable store to carry variables between steps
@@ -60,6 +65,10 @@ type TTPExecutionContext struct {
 	actionResultsChan chan *ActResult
 	errorsChan        chan error
 	shutdownChan      chan bool
+
+	// Transport instance for remote execution
+	// nil indicates local execution (default)
+	Transport remote.Transport
 }
 
 // NewTTPExecutionContext creates a new TTPExecutionContext with empty config and created channels

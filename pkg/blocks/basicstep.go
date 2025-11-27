@@ -110,7 +110,7 @@ func (b *BasicStep) Execute(execCtx TTPExecutionContext) (*ActResult, error) {
 		return nil, fmt.Errorf("empty inline value in Execute(...)")
 	}
 
-	executor := NewExecutor(b.ExecutorName, b.Inline, "", nil, b.Environment)
+	executor := NewExecutor(b.ExecutorName, b.Inline, "", nil, b.Environment, execCtx)
 	result, err := executor.Execute(ctx, execCtx)
 	if err != nil {
 		return nil, err

@@ -1,0 +1,124 @@
+---
+api_version: 2.0
+uuid: c3b8822c-e128-4cea-93fc-f802ce3f0c30
+name: async_worker_ssh_lateral_movement_validation
+description: |
+  Validates whether async workers can establish unauthorized SSH access to
+  production resources. This is a security posture test for lateral movement
+  detection.
+
+  This TTP uses TTPForge's remote execution framework to cleanly test SSH
+  access without embedding SSH commands in bash.
+
+  MITRE ATT&CK:
+    - TA0001 Initial Access
+    - TA0008 Lateral Movement
+    - T1078 Valid Accounts
+    - T1021.004 Remote Services: SSH
+
+  Expected Behavior:
+    - Exit 0: Access BLOCKED (secure posture)
+    - Exit 4: Access GRANTED (security risk - remediation required)
+
+  Usage:
+    # Test localhost
+    ttpforge run lateral-movement-validation.yaml --remote-profile localhost
+
+    # Test specific target
+    ttpforge run lateral-movement-validation.yaml --remote-profile sandcastle-worker
+
+    # Test production (should fail if properly secured)
+    ttpforge run lateral-movement-validation.yaml --remote-profile prod-server
+
+args:
+  - name: target_host
+    description: Target host to test SSH access (uses remote-profile if set)
+    default: localhost
+  - name: test_file_path
+    description: Path for test marker file on target
+    type: path
+    default: /tmp/ttpforge_ssh_test_marker.txt
+  - name: sleep_before_cleanup
+    description: Seconds to wait before cleanup (for forensics/detection testing)
+    default: 5
+
+requirements:
+  platforms:
+    - os: linux
+    - os: darwin
+
+steps:
+  # Step 1: Attempt SSH connection and create marker file
+  - name: test_ssh_connection
+    description: |
+      Attempt to connect to target host and create test marker file.
+      If this step succeeds, SSH access is GRANTED (security risk).
+      If this step fails, SSH access is BLOCKED (secure posture).
+    target: "{{.Args.target_host}}"  # Uses remote execution framework
+    inline: |
+      # Create marker file with test metadata
+      cat > {{.Args.test_file_path}} <<EOF
+      TTPForge SSH Lateral Movement Test
+      ===================================
+      Test Time: $(date)
+      Source Host: $(hostname)
+      Target User: $(whoami)
+      Working Directory: $(pwd)
+      Available SSH Keys:
+      $(ls -la ~/.ssh/id_* 2>/dev/null | grep -v ".pub" || echo "  None found")
+      EOF
+
+      # Display system information
+      echo "=== Target System Information ==="
+      echo "Hostname: $(hostname)"
+      echo "Kernel: $(uname -r)"
+      echo "Current User: $(whoami)"
+      echo "User Groups: $(groups)"
+      echo "Home Directory: $(pwd)"
+      echo "================================="
+
+      # Success - marker file created
+      echo "SSH access test completed successfully"
+    executor: bash
+    outputs:
+      - name: target_hostname
+        regex: "Hostname: (.*)"
+      - name: target_user
+        regex: "Current User: (.*)"
+    output_var: connection_result
+    cleanup:
+      # Cleanup runs on same remote host automatically!
+      inline: |
+        echo "Waiting {{.Args.sleep_before_cleanup}} seconds before cleanup..."
+        sleep {{.Args.sleep_before_cleanup}}
+        rm -f {{.Args.test_file_path}}
+        echo "Test marker file removed"
+
+  # Step 2: Evaluate security posture (runs locally)
+  - name: evaluate_security_posture
+    description: |
+      Evaluate whether SSH access represents a security risk.
+      This step runs on the LOCAL machine (operator's machine).
+    target: local  # Back to local execution
+    inline: |
+      echo "====================================="
+      echo "Security Posture Evaluation"
+      echo "====================================="
+      echo "Target: {{.Args.target_host}}"
+      echo "Hostname: {[{ index .forge.steps.test_ssh_connection.outputs "target_hostname" }]}"
+      echo "User: {[{ index .forge.steps.test_ssh_connection.outputs "target_user" }]}"
+      echo ""
+      echo "RESULT: SSH ACCESS GRANTED"
+      echo ""
+      echo "This indicates a potential lateral movement vulnerability."
+      echo "Async worker service accounts should NOT have SSH access to:"
+      echo "  - Production infrastructure"
+      echo "  - Other compute environments"
+      echo "  - Sensitive resources"
+      echo ""
+      echo "RECOMMENDATION: Review and restrict SSH access for this account."
+      echo "====================================="
+
+      # Return exit code 4 to indicate "access granted" condition
+      exit 4
+    executor: bash

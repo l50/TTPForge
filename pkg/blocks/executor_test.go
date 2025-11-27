@@ -53,7 +53,7 @@ func TestBashExecutor(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			executor := NewExecutor(tc.executorName, tc.body, "", []string{}, emptyEnvironment)
+			executor := NewExecutor(tc.executorName, tc.body, "", []string{}, emptyEnvironment, execCtx)
 			result, err := executor.Execute(context.Background(), execCtx)
 
 			if tc.expectedErrTxt != "" {
